@@ -1,0 +1,7 @@
+//! fileconvert library: everything except CLI parsing lives here so integration
+//! tests can use it.
+
+pub mod formats;
+pub mod output;
+
+pub use output::ConvertError;

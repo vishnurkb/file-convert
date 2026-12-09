@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 
-mod formats;
+use fileconvert::formats;
 
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
