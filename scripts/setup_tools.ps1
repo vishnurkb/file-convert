@@ -42,7 +42,10 @@ try {
     }
     Write-Host "[ ok ] $($t.name)"
   }
-  if ($changedLock) { $lock | ConvertTo-Json -Depth 5 | Set-Content -Path $lockPath -Encoding utf8 }
+  if ($changedLock) {
+    $json = $lock | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($lockPath, $json, (New-Object Text.UTF8Encoding($false)))  # no BOM
+  }
   Copy-Item $lockPath (Join-Path $tools 'tools.lock.json') -Force
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

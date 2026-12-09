@@ -3,5 +3,6 @@
 
 pub mod formats;
 pub mod output;
+pub mod tools;
 
 pub use output::ConvertError;

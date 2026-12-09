@@ -87,12 +87,38 @@ fn cmd_list() -> i32 {
     0
 }
 
+fn cmd_doctor() -> i32 {
+    let tools = match fileconvert::tools::Tools::from_current_exe() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("FAIL  {e}");
+            return 1;
+        }
+    };
+    println!("tools: {}", tools.dir.display());
+    let mut failed = false;
+    for (name, r) in fileconvert::tools::doctor(&tools) {
+        match r {
+            Ok(v) => println!("ok    {name:<11} {v}"),
+            Err(e) => {
+                failed = true;
+                println!("FAIL  {name:<11} {e}");
+            }
+        }
+    }
+    i32::from(failed)
+}
+
 fn main() {
     let cli = Cli::parse();
     let code = match cli.cmd {
         Cmd::List => {
             attach_console();
             cmd_list()
+        }
+        Cmd::Doctor => {
+            attach_console();
+            cmd_doctor()
         }
         _ => {
             attach_console();
