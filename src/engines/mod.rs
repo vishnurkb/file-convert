@@ -1,0 +1,64 @@
+//! Conversion engines. `run_step` dispatches one route step to its engine and
+//! returns the fidelity that step actually achieved (may be weaker than the
+//! route's best case, e.g. a remux that had to fall back to re-encoding).
+//!
+//! Office steps (Word/Excel/Ppt) are dispatched by the router, which owns the
+//! Office COM pool; they never reach `run_step`.
+
+pub mod audio;
+pub mod ffprobe;
+
+use crate::formats::{Fidelity, StepKind, Target};
+use crate::tools::Tools;
+use crate::ConvertError;
+use std::path::Path;
+use std::time::Duration;
+
+pub struct StepCtx<'a> {
+    pub job_id: &'a str,
+    pub tools: &'a Tools,
+    pub input: &'a Path,
+    pub output: &'a Path,
+    pub target: &'static Target,
+    pub notes: &'a mut Vec<String>,
+    pub engines: &'a mut Vec<String>,
+}
+
+impl StepCtx<'_> {
+    /// Record `"<tool> <version>"` once (feeds `HistoryRecord.engines`).
+    pub fn used(&mut self, lock_name: &str) {
+        let v = self.tools.versions.get(lock_name).map(String::as_str).unwrap_or("unknown");
+        let tag = format!("{lock_name} {v}");
+        if !self.engines.contains(&tag) {
+            self.engines.push(tag);
+        }
+    }
+
+    pub fn note(&mut self, msg: &str) {
+        if !self.notes.iter().any(|n| n == msg) {
+            self.notes.push(msg.to_string());
+        }
+    }
+
+    pub fn unsupported(&self) -> ConvertError {
+        ConvertError::Unsupported {
+            src: self.input.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default(),
+            target: self.target.id.to_string(),
+        }
+    }
+}
+
+/// Deadline for a media job: generous floor, scaled by media length.
+pub fn media_timeout(duration_secs: f64) -> Duration {
+    Duration::from_secs(300 + (duration_secs.max(0.0) * 4.0) as u64)
+}
+
+pub fn run_step(kind: &StepKind, ctx: &mut StepCtx) -> Result<Fidelity, ConvertError> {
+    match kind {
+        StepKind::Audio => {
+            let p = ffprobe::probe(ctx.tools, ctx.job_id, ctx.input)?;
+            audio::convert(ctx, &p)
+        }
+        _ => Err(ctx.unsupported()),
+    }
+}

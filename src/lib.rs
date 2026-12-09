@@ -1,6 +1,7 @@
 //! fileconvert library: everything except CLI parsing lives here so integration
 //! tests can use it.
 
+pub mod engines;
 pub mod formats;
 pub mod logging;
 pub mod output;
