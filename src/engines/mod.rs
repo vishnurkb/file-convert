@@ -6,10 +6,12 @@
 //! Office COM pool; they never reach `run_step`.
 
 pub mod audio;
+pub mod com;
 pub mod ffprobe;
 pub mod image;
 pub mod imgpdf;
 pub mod video;
+pub mod word;
 
 use crate::formats::{Fidelity, StepKind, Target};
 use crate::tools::Tools;

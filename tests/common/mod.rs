@@ -132,6 +132,34 @@ pub fn fixture(name: &str) -> PathBuf {
         "anim.gif" => magick(&["-delay", "20", "-size", "32x32", "xc:red", "xc:green", "xc:blue", "xc:yellow", "xc:white", "-loop", "0", t]),
         "multi.tiff" => magick(&["-size", "32x32", "xc:red", "xc:green", "xc:blue", t]),
         "logo.svg" => std::fs::write(&tmp, r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><circle cx="20" cy="15" r="10" fill="#0a0"/></svg>"##).unwrap(),
+        "report.docx" => {
+            let md = fixtures_dir().join("tmp-report.md");
+            let img = fixtures_dir().join("plasma.png");
+            let brk = "\n```{=openxml}\n<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>\n```\n";
+            std::fs::write(
+                &md,
+                format!(
+                    "# Quarterly Report\n\nFC-MARKER-ALPHA café naïve.\n{brk}\n## Table\n\n| Item | Qty |\n|------|-----|\n| Apples | 3 |\n| Pears | 5 |\n{brk}\n## Picture\n\n![plasma]({})\n",
+                    img.to_str().unwrap().replace('\\', "/")
+                ),
+            )
+            .unwrap();
+            let st = Command::new(&tools().pandoc).args([md.to_str().unwrap(), "-o", t]).status().unwrap();
+            assert!(st.success(), "pandoc fixture");
+        }
+        "report.doc" | "report.docm" | "report.dotx" | "report.rtf" | "report.odt" | "locked.docx" | "sample.pdf" => {
+            let (fmt, pw) = match name {
+                "report.doc" => (0, ""),
+                "report.docm" => (13, ""),
+                "report.dotx" => (14, ""),
+                "report.rtf" => (6, ""),
+                "report.odt" => (23, ""),
+                "locked.docx" => (16, "x"),
+                _ => (17, ""),
+            };
+            word_fixture(&dep("report.docx"), t, fmt, pw);
+        }
+        "notes.txt" => std::fs::write(&tmp, "Notes FC-MARKER-ALPHA café\r\nsecond line\r\n").unwrap(),
         other => panic!("no recipe for fixture {other} (.{ext})"),
     }
     std::fs::rename(&tmp, &path).unwrap();
@@ -144,6 +172,8 @@ fn deps(name: &str) -> &'static [&'static str] {
         "tagged.mp3" => &["tone16.wav", "cover.jpg"],
         "tone.aiff" | "tone.wv" | "tone.m4a" | "tone.aac" | "tone.ogg" | "tone.oga" | "tone.opus" | "tone.wma" => &["tone16.wav"],
         "rotated.mp4" => &["base.mp4"],
+        "report.docx" => &["plasma.png"],
+        "report.doc" | "report.docm" | "report.dotx" | "report.rtf" | "report.odt" | "locked.docx" | "sample.pdf" => &["report.docx"],
         "photo.jpg" | "plain.jpg" | "cmyk.jpg" | "photo.heic" | "photo.avif" | "lossless.webp" | "icon.ico" | "scan.bmp" | "résumé [1].png" => &["plasma.png"],
         _ => &[],
     }
@@ -191,6 +221,40 @@ pub fn rmse_small(a: &str, b: &str) -> f64 {
         .unwrap()
 }
 
+/// Save `src` as `out` in Word format `fmt` (with optional password) using a
+/// standalone PowerShell COM script, independent of the code under test.
+fn word_fixture(src: &str, out: &str, fmt: i32, password: &str) {
+    let script = format!(
+        "$ErrorActionPreference='Stop'; $w = New-Object -ComObject Word.Application; $w.DisplayAlerts = 0; \
+         try {{ $d = $w.Documents.Open('{src}', $false, $true, $false); \
+         if ({fmt} -eq 17) {{ $d.ExportAsFixedFormat('{out}', 17) }} elseif ('{password}' -ne '') {{ $d.SaveAs2('{out}', {fmt}, $false, '{password}') }} else {{ $d.SaveAs2('{out}', {fmt}) }}; \
+         $d.Close(0) }} finally {{ $w.Quit() }}"
+    );
+    let st = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status().unwrap();
+    assert!(st.success(), "word fixture {out}");
+}
+
+/// Plain text of a document via pandoc (docx/odt/rtf...).
+pub fn doc_text(path: &Path) -> String {
+    let out = Command::new(&tools().pandoc).args([path.to_str().unwrap(), "-t", "plain"]).output().unwrap();
+    assert!(out.status.success(), "pandoc read {path:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+pub fn pdf_pages(path: &Path) -> u32 {
+    let out = Command::new(&tools().mutool).args(["info", path.to_str().unwrap()]).output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    s.lines().find_map(|l| l.trim().strip_prefix("Pages:").map(|n| n.trim().parse().unwrap())).unwrap_or(0)
+}
+
+pub fn pids(exe: &str) -> Vec<u32> {
+    let out = Command::new("tasklist").args(["/FI", &format!("IMAGENAME eq {exe}"), "/FO", "CSV", "/NH"]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split(',').nth(1).map(|p| p.trim_matches('"').parse().ok()).flatten())
+        .collect()
+}
+
 /// 2 s 640x360 30 fps test pattern + 440 Hz tone, encoded with `codec_args`.
 fn av(out: &str, codec_args: &[&str]) {
     let mut a = vec![
@@ -229,6 +293,12 @@ fn ssim_field(a: &Path, b: &Path, field: &str) -> f64 {
     let err = String::from_utf8_lossy(&out.stderr);
     let all = err.rsplit(field).next().unwrap_or("0");
     all.split_whitespace().next().unwrap_or("0").parse().unwrap_or(0.0)
+}
+
+/// One Office automation test at a time per test binary.
+pub fn office_lock() -> std::sync::MutexGuard<'static, ()> {
+    static L: Mutex<()> = Mutex::new(());
+    L.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn target(src_ext: &str, id: &str) -> &'static Target {
