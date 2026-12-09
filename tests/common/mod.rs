@@ -74,6 +74,40 @@ pub fn fixture(name: &str) -> PathBuf {
         "tone.ogg" | "tone.oga" => ffmpeg(&["-i", fixtures_dir().join("tone16.wav").to_str().unwrap(), "-c:a", "libvorbis", "-q:a", "5", "-f", "ogg", t]),
         "tone.opus" => ffmpeg(&["-i", fixtures_dir().join("tone16.wav").to_str().unwrap(), "-c:a", "libopus", "-b:a", "128k", t]),
         "tone.wma" => ffmpeg(&["-i", fixtures_dir().join("tone16.wav").to_str().unwrap(), "-c:a", "wmav2", "-b:a", "128k", t]),
+        "base.mp4" => ffmpeg(&[
+            "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=48000",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", t,
+        ]),
+        "wide.mp4" => ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", t]),
+        "rotated.mp4" => ffmpeg(&["-display_rotation", "90", "-i", fixtures_dir().join("base.mp4").to_str().unwrap(), "-c", "copy", t]),
+        "pcm.mov" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le"]),
+        "vp8.webm" => av(t, &["-c:v", "libvpx", "-b:v", "1M", "-c:a", "libvorbis"]),
+        "multi.mkv" => {
+            let d = fixtures_dir();
+            let srt = d.join("tmp-sub.srt");
+            std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:01,500\nHello {\\i1}there{\\i0}\n\n").unwrap();
+            let meta = d.join("tmp-chap.txt");
+            std::fs::write(&meta, ";FFMETADATA1\ntitle=Multi\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two\n").unwrap();
+            let att = d.join("tmp-readme.txt");
+            std::fs::write(&att, "attachment").unwrap();
+            ffmpeg(&[
+                "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=48000",
+                "-f", "lavfi", "-i", "sine=frequency=660:duration=2:sample_rate=48000",
+                "-i", srt.to_str().unwrap(), "-i", meta.to_str().unwrap(),
+                "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-map_metadata", "4", "-map_chapters", "4",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a:0", "flac", "-c:a:1", "aac", "-c:s", "ass",
+                "-attach", att.to_str().unwrap(), "-metadata:s:t", "mimetype=text/plain", t,
+            ]);
+        }
+        "clip.mp4" | "clip.m4v" | "clip.mov" | "clip.3gp" | "clip.flv" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]),
+        "clip.mkv" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]),
+        "clip.avi" => av(t, &["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame"]),
+        "clip.webm" => av(t, &["-c:v", "libvpx-vp9", "-b:v", "1M", "-c:a", "libopus"]),
+        "clip.wmv" => av(t, &["-c:v", "wmv2", "-q:v", "3", "-c:a", "wmav2"]),
+        "clip.mpg" | "clip.mpeg" => av(t, &["-c:v", "mpeg2video", "-q:v", "3", "-c:a", "mp2", "-f", "mpeg"]),
+        "clip.ts" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "mpegts"]),
+        "clip.m2ts" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-f", "mpegts", "-mpegts_m2ts_mode", "1"]),
         other => panic!("no recipe for fixture {other} (.{ext})"),
     }
     std::fs::rename(&tmp, &path).unwrap();
@@ -85,8 +119,40 @@ fn deps(name: &str) -> &'static [&'static str] {
         "tone24.flac" | "alac.m4a" => &["tone24.wav"],
         "tagged.mp3" => &["tone16.wav", "cover.jpg"],
         "tone.aiff" | "tone.wv" | "tone.m4a" | "tone.aac" | "tone.ogg" | "tone.oga" | "tone.opus" | "tone.wma" => &["tone16.wav"],
+        "rotated.mp4" => &["base.mp4"],
         _ => &[],
     }
+}
+
+/// 2 s 640x360 30 fps test pattern + 440 Hz tone, encoded with `codec_args`.
+fn av(out: &str, codec_args: &[&str]) {
+    let mut a = vec![
+        "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=48000", "-shortest",
+    ];
+    a.extend_from_slice(codec_args);
+    a.push(out);
+    ffmpeg(&a);
+}
+
+/// Packet hash of one output stream after a stream copy (equal => identical packets).
+pub fn stream_hash(path: &Path, spec: &str) -> String {
+    ff_out(&["-i", path.to_str().unwrap(), "-map", spec, "-c", "copy", "-f", "streamhash", "-hash", "md5", "-"])
+        .lines()
+        .map(|l| l.rsplit(',').next().unwrap_or("").to_string())
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// SSIM "All" of the first video streams of a and b, paired by frame index
+/// (Matroska rounds timestamps to 1 ms, which mis-pairs frames by time).
+pub fn ssim(a: &Path, b: &Path) -> f64 {
+    let out = Command::new(&tools().ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-i", a.to_str().unwrap(), "-i", b.to_str().unwrap(), "-lavfi", "[0:v]settb=1/1000,setpts=N[a];[1:v]settb=1/1000,setpts=N[b];[a][b]ssim", "-f", "null", "-"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    let all = err.rsplit("All:").next().unwrap_or("0");
+    all.split_whitespace().next().unwrap_or("0").parse().unwrap_or(0.0)
 }
 
 pub fn target(src_ext: &str, id: &str) -> &'static Target {

@@ -7,6 +7,7 @@
 
 pub mod audio;
 pub mod ffprobe;
+pub mod video;
 
 use crate::formats::{Fidelity, StepKind, Target};
 use crate::tools::Tools;
@@ -53,11 +54,28 @@ pub fn media_timeout(duration_secs: f64) -> Duration {
     Duration::from_secs(300 + (duration_secs.max(0.0) * 4.0) as u64)
 }
 
+/// Deadline when frames are re-encoded (CPU AV1 can run slower than real time).
+pub fn encode_timeout(duration_secs: f64) -> Duration {
+    Duration::from_secs(600 + (duration_secs.max(0.0) * 20.0) as u64)
+}
+
 pub fn run_step(kind: &StepKind, ctx: &mut StepCtx) -> Result<Fidelity, ConvertError> {
     match kind {
         StepKind::Audio => {
             let p = ffprobe::probe(ctx.tools, ctx.job_id, ctx.input)?;
             audio::convert(ctx, &p)
+        }
+        StepKind::Video => {
+            let p = ffprobe::probe(ctx.tools, ctx.job_id, ctx.input)?;
+            video::convert(ctx, &p)
+        }
+        StepKind::VideoGif => {
+            let p = ffprobe::probe(ctx.tools, ctx.job_id, ctx.input)?;
+            video::gif(ctx, &p)
+        }
+        StepKind::ExtractAudio => {
+            let p = ffprobe::probe(ctx.tools, ctx.job_id, ctx.input)?;
+            video::extract_audio(ctx, &p)
         }
         _ => Err(ctx.unsupported()),
     }

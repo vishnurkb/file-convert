@@ -25,6 +25,8 @@ pub struct StreamInfo {
     pub sample_fmt: Option<String>,
     pub bits_per_raw_sample: Option<u32>,
     pub attached_pic: bool,
+    /// avg_frame_rate for video streams.
+    pub fps: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +44,12 @@ impl Probe {
 
 fn num(v: &Value) -> Option<f64> {
     v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
+fn rate(r: &str) -> Option<f64> {
+    let (n, d) = r.split_once('/')?;
+    let (n, d): (f64, f64) = (n.parse().ok()?, d.parse().ok()?);
+    (d > 0.0 && n > 0.0).then_some(n / d)
 }
 
 pub fn probe(tools: &Tools, job_id: &str, path: &Path) -> Result<Probe, ConvertError> {
@@ -70,6 +78,7 @@ pub fn probe(tools: &Tools, job_id: &str, path: &Path) -> Result<Probe, ConvertE
                     sample_fmt: s["sample_fmt"].as_str().map(str::to_string),
                     bits_per_raw_sample: num(&s["bits_per_raw_sample"]).map(|n| n as u32),
                     attached_pic: s["disposition"]["attached_pic"].as_i64() == Some(1),
+                    fps: s["avg_frame_rate"].as_str().and_then(rate),
                 })
                 .collect()
         })
