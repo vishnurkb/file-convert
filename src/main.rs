@@ -29,6 +29,9 @@ pub enum Cmd {
     History(HistoryArgs),
     /// Open the logs folder.
     Logs,
+    /// Test helper: write N log events (concurrency test).
+    #[command(name = "__log-spam", hide = true)]
+    LogSpam { n: u32 },
 }
 
 #[derive(Args, Debug)]
@@ -109,9 +112,71 @@ fn cmd_doctor() -> i32 {
     i32::from(failed)
 }
 
+fn cmd_history(h: &HistoryArgs) -> i32 {
+    let recs = match fileconvert::logging::history::query(h.failed, h.last) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("cannot read history: {e}");
+            return 1;
+        }
+    };
+    if recs.is_empty() {
+        println!("no conversions yet");
+    }
+    for r in recs {
+        if h.json {
+            println!("{}", serde_json::to_string(&r).unwrap_or_default());
+            continue;
+        }
+        let status = if r.error_kind.is_some() { "FAIL" } else { "ok  " };
+        let out = r.output.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| r.error.clone().unwrap_or_default());
+        println!("{}  {status}  {:<10} {:>7} ms  {} -> {out}", r.ts, r.target, r.millis, r.input.display());
+    }
+    0
+}
+
+fn cmd_convert(a: &ConvertArgs) -> i32 {
+    if a.debug_panic {
+        fileconvert::logging::crash::set_current_job(Some("debug"), Some("debug panic requested"));
+        panic!("debug panic requested via --debug-panic");
+    }
+    if a.debug_access_violation {
+        // SAFETY: deliberately faults to exercise the native crash handler.
+        unsafe { std::ptr::write_volatile(std::ptr::null_mut::<u8>(), 1) };
+    }
+    eprintln!("convert: not implemented yet");
+    1
+}
+
 fn main() {
     let cli = Cli::parse();
+    let role = match cli.cmd {
+        Cmd::Convert(_) => fileconvert::logging::Role::Client,
+        _ => fileconvert::logging::Role::Cli,
+    };
+    let ctx = fileconvert::logging::init(role);
+    fileconvert::logging::crash::install_hooks(&ctx);
     let code = match cli.cmd {
+        Cmd::Convert(ref a) => {
+            if a.console {
+                attach_console();
+            }
+            cmd_convert(a)
+        }
+        Cmd::History(ref h) => {
+            attach_console();
+            cmd_history(h)
+        }
+        Cmd::Logs => {
+            let _ = std::process::Command::new("explorer.exe").arg(&ctx.home).spawn();
+            0
+        }
+        Cmd::LogSpam { n } => {
+            for i in 0..n {
+                fileconvert::logging::event(fileconvert::logging::Level::Debug, "spam", serde_json::json!({ "i": i }));
+            }
+            0
+        }
         Cmd::List => {
             attach_console();
             cmd_list()

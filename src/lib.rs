@@ -2,6 +2,7 @@
 //! tests can use it.
 
 pub mod formats;
+pub mod logging;
 pub mod output;
 pub mod tools;
 
