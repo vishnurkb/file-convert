@@ -7,9 +7,11 @@
 
 pub mod audio;
 pub mod com;
+pub mod excel;
 pub mod ffprobe;
 pub mod image;
 pub mod imgpdf;
+pub mod powerpoint;
 pub mod video;
 pub mod word;
 

@@ -159,6 +159,53 @@ pub fn fixture(name: &str) -> PathBuf {
             };
             word_fixture(&dep("report.docx"), t, fmt, pw);
         }
+        "book.xlsx" => office_fixture(
+            "EXCEL.EXE",
+            &format!(
+                "$x = New-Object -ComObject Excel.Application; $x.DisplayAlerts = $false;                  try {{ $wb = $x.Workbooks.Add(); while ($wb.Worksheets.Count -gt 1) {{ $wb.Worksheets.Item(2).Delete() }};                  $d = $wb.Worksheets.Item(1); $d.Name = 'Data'; for ($i = 1; $i -le 10; $i++) {{ $d.Range('A' + $i).Value2 = $i }};                  $q = [char]34; $d.Range('B1').Value2 = [string]('na' + [char]0x00EF + 've, ' + $q + 'quoted' + $q);                  $s = $wb.Worksheets.Add([Type]::Missing, $d); $s.Name = 'Summary'; $s.Range('A1').Formula = '=SUM(Data!A1:A10)';                  $wb.SaveAs('{t}', 51); $wb.Close($false) }} finally {{ $x.Quit() }}"
+            ),
+        ),
+        "book.xls" | "book.xlsm" | "book.ods" => {
+            let fmt = match ext {
+                "xls" => 56,
+                "xlsm" => 52,
+                _ => 60,
+            };
+            let src = dep("book.xlsx");
+            office_fixture(
+                "EXCEL.EXE",
+                &format!(
+                    "$x = New-Object -ComObject Excel.Application; $x.DisplayAlerts = $false;                      try {{ $wb = $x.Workbooks.Open('{src}', 0, $true); $wb.SaveAs('{t}', {fmt}); $wb.Close($false) }} finally {{ $x.Quit() }}"
+                ),
+            );
+        }
+        "book.csv" => std::fs::write(&tmp, "n,label
+1,\"naïve, \"\"quoted\"\"\"
+2,café
+").unwrap(),
+        "deck.pptx" => {
+            let img = dep("plasma.png");
+            office_fixture(
+                "POWERPNT.EXE",
+                &format!(
+                    "$p = New-Object -ComObject PowerPoint.Application;                      try {{ $d = $p.Presentations.Add(0);                      for ($i = 1; $i -le 4; $i++) {{ $s = $d.Slides.Add($i, 2); $s.Shapes.Item(1).TextFrame.TextRange.Text = 'Slide ' + $i + ' FC-MARKER-ALPHA';                      $s.Shapes.Item(2).TextFrame.TextRange.Text = 'café naïve'; $s.NotesPage.Shapes.Placeholders.Item(2).TextFrame.TextRange.Text = 'note ' + $i }};                      [void]$d.Slides.Item(2).Shapes.AddPicture('{img}', 0, -1, 400, 150, 240, 240);                      $d.SaveAs('{t}', 24); $d.Close() }} finally {{ $p.Quit() }}"
+                ),
+            );
+        }
+        "deck.ppt" | "deck.pptm" | "deck.odp" => {
+            let fmt = match ext {
+                "ppt" => 1,
+                "pptm" => 25,
+                _ => 35,
+            };
+            let src = dep("deck.pptx");
+            office_fixture(
+                "POWERPNT.EXE",
+                &format!(
+                    "$p = New-Object -ComObject PowerPoint.Application;                      try {{ $d = $p.Presentations.Open('{src}', -1, 0, 0); $d.SaveAs('{t}', {fmt}); $d.Close() }} finally {{ $p.Quit() }}"
+                ),
+            );
+        }
         "notes.txt" => std::fs::write(&tmp, "Notes FC-MARKER-ALPHA café\r\nsecond line\r\n").unwrap(),
         other => panic!("no recipe for fixture {other} (.{ext})"),
     }
@@ -172,7 +219,9 @@ fn deps(name: &str) -> &'static [&'static str] {
         "tagged.mp3" => &["tone16.wav", "cover.jpg"],
         "tone.aiff" | "tone.wv" | "tone.m4a" | "tone.aac" | "tone.ogg" | "tone.oga" | "tone.opus" | "tone.wma" => &["tone16.wav"],
         "rotated.mp4" => &["base.mp4"],
-        "report.docx" => &["plasma.png"],
+        "report.docx" | "deck.pptx" => &["plasma.png"],
+        "book.xls" | "book.xlsm" | "book.ods" => &["book.xlsx"],
+        "deck.ppt" | "deck.pptm" | "deck.odp" => &["deck.pptx"],
         "report.doc" | "report.docm" | "report.dotx" | "report.rtf" | "report.odt" | "locked.docx" | "sample.pdf" => &["report.docx"],
         "photo.jpg" | "plain.jpg" | "cmyk.jpg" | "photo.heic" | "photo.avif" | "lossless.webp" | "icon.ico" | "scan.bmp" | "résumé [1].png" => &["plasma.png"],
         _ => &[],
@@ -232,6 +281,33 @@ fn word_fixture(src: &str, out: &str, fmt: i32, password: &str) {
     );
     let st = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status().unwrap();
     assert!(st.success(), "word fixture {out}");
+}
+
+/// Run an Office automation script in a separate PowerShell, then wait for
+/// the Office process it started to exit (PowerPoint is single-instance: a
+/// lingering one would be "the user's" to the next OfficeApp::start).
+fn office_fixture(exe: &str, body: &str) {
+    let before = pids(exe);
+    let script = format!("$ErrorActionPreference='Stop'; {body}");
+    let st = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status().unwrap();
+    assert!(st.success(), "{exe} fixture failed");
+    wait_gone(exe, &before);
+}
+
+/// Wait up to 30 s until no `exe` PIDs other than `keep` remain.
+pub fn wait_gone(exe: &str, keep: &[u32]) {
+    let t0 = std::time::Instant::now();
+    while pids(exe).iter().any(|p| !keep.contains(p)) {
+        assert!(t0.elapsed() < std::time::Duration::from_secs(30), "{exe} did not exit");
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+/// One entry of a zip (ods/odp/xlsx...) via Windows' bsdtar.
+pub fn zip_entry(zip: &Path, entry: &str) -> String {
+    let out = Command::new("tar").args(["-xOf", zip.to_str().unwrap(), entry]).output().unwrap();
+    assert!(out.status.success(), "tar {zip:?} {entry}");
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 /// Plain text of a document via pandoc (docx/odt/rtf...).
