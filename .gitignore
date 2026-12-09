@@ -1,0 +1,6 @@
+target/
+tools/*
+!tools/tools.lock.json
+tests/fixtures/
+.superpowers/
+*.partial-*
