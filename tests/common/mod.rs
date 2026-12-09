@@ -108,6 +108,30 @@ pub fn fixture(name: &str) -> PathBuf {
         "clip.mpg" | "clip.mpeg" => av(t, &["-c:v", "mpeg2video", "-q:v", "3", "-c:a", "mp2", "-f", "mpeg"]),
         "clip.ts" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "mpegts"]),
         "clip.m2ts" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-f", "mpegts", "-mpegts_m2ts_mode", "1"]),
+        "plasma.png" => magick(&["-size", "200x150", "plasma:fractal", "-seed", "3", "-depth", "8", t]),
+        "alpha.png" => magick(&["-size", "64x48", "xc:none", "-fill", "red", "-draw", "circle 32,24 32,6", "-depth", "8", t]),
+        "plain.jpg" => magick(&[&dep("plasma.png"), "-quality", "92", t]),
+        "photo.jpg" => {
+            let icc = r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icm";
+            let mut a = vec![dep("plasma.png")];
+            if Path::new(icc).exists() {
+                a.extend(["-profile".to_string(), icc.to_string()]);
+            }
+            a.extend(["-quality".into(), "92".into(), tmp.to_str().unwrap().to_string()]);
+            magick(&a.iter().map(String::as_str).collect::<Vec<_>>());
+            let with_exif = add_exif_orientation(&std::fs::read(&tmp).unwrap(), 6);
+            std::fs::write(&tmp, with_exif).unwrap();
+        }
+        "cmyk.jpg" => magick(&[&dep("plasma.png"), "-colorspace", "CMYK", "-quality", "92", t]),
+        "photo.heic" => magick(&[&dep("plasma.png"), "-quality", "80", t]),
+        "photo.avif" => magick(&[&dep("plasma.png"), "-quality", "80", t]),
+        "lossless.webp" => magick(&[&dep("plasma.png"), "-define", "webp:lossless=true", t]),
+        "icon.ico" => magick(&[&dep("plasma.png"), "-define", "icon:auto-resize=48,16", t]),
+        "scan.bmp" => magick(&[&dep("plasma.png"), t]),
+        "résumé [1].png" => std::fs::copy(fixtures_dir().join("plasma.png"), &tmp).map(|_| ()).unwrap(),
+        "anim.gif" => magick(&["-delay", "20", "-size", "32x32", "xc:red", "xc:green", "xc:blue", "xc:yellow", "xc:white", "-loop", "0", t]),
+        "multi.tiff" => magick(&["-size", "32x32", "xc:red", "xc:green", "xc:blue", t]),
+        "logo.svg" => std::fs::write(&tmp, r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><circle cx="20" cy="15" r="10" fill="#0a0"/></svg>"##).unwrap(),
         other => panic!("no recipe for fixture {other} (.{ext})"),
     }
     std::fs::rename(&tmp, &path).unwrap();
@@ -120,8 +144,51 @@ fn deps(name: &str) -> &'static [&'static str] {
         "tagged.mp3" => &["tone16.wav", "cover.jpg"],
         "tone.aiff" | "tone.wv" | "tone.m4a" | "tone.aac" | "tone.ogg" | "tone.oga" | "tone.opus" | "tone.wma" => &["tone16.wav"],
         "rotated.mp4" => &["base.mp4"],
+        "photo.jpg" | "plain.jpg" | "cmyk.jpg" | "photo.heic" | "photo.avif" | "lossless.webp" | "icon.ico" | "scan.bmp" | "résumé [1].png" => &["plasma.png"],
         _ => &[],
     }
+}
+
+fn dep(name: &str) -> String {
+    fixtures_dir().join(name).to_str().unwrap().to_string()
+}
+
+pub fn magick(args: &[&str]) {
+    let out = Command::new(&tools().magick).args(args).output().unwrap();
+    assert!(out.status.success(), "magick {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+pub fn magick_out(args: &[&str]) -> String {
+    let out = Command::new(&tools().magick).args(args).output().unwrap();
+    assert!(out.status.success(), "magick {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// Insert a minimal EXIF APP1 (IFD0 with only Orientation) right after SOI.
+fn add_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
+    let mut payload = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+    payload.extend_from_slice(&[orientation as u8, 0, 0, 0, 0, 0, 0, 0]);
+    let len = (payload.len() + 2) as u16;
+    let mut out = jpeg[..2].to_vec();
+    out.extend_from_slice(&[0xFF, 0xE1]);
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(&payload);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
+/// Number of pixels that differ (0 = pixel-exact).
+pub fn pixel_diff(a: &Path, b: &Path) -> f64 {
+    let out = Command::new(&tools().magick).args(["compare", "-metric", "AE", a.to_str().unwrap(), b.to_str().unwrap(), "null:"]).output().unwrap();
+    let s = String::from_utf8_lossy(&out.stderr);
+    s.split_whitespace().next().unwrap_or("inf").parse().unwrap_or(f64::INFINITY)
+}
+
+/// Normalised RMSE after scaling both to 64x64 (colour sanity check, 0 = same).
+pub fn rmse_small(a: &str, b: &str) -> f64 {
+    magick_out(&[a, "-resize", "64x64!", "(", b, "-resize", "64x64!", ")", "-metric", "RMSE", "-compare", "-format", "%[distortion]", "info:"])
+        .parse()
+        .unwrap()
 }
 
 /// 2 s 640x360 30 fps test pattern + 440 Hz tone, encoded with `codec_args`.
@@ -143,15 +210,24 @@ pub fn stream_hash(path: &Path, spec: &str) -> String {
         .join(";")
 }
 
+/// Luma-only SSIM (formats like lossy WebP always halve chroma resolution).
+pub fn ssim_y(a: &Path, b: &Path) -> f64 {
+    ssim_field(a, b, "Y:")
+}
+
 /// SSIM "All" of the first video streams of a and b, paired by frame index
 /// (Matroska rounds timestamps to 1 ms, which mis-pairs frames by time).
 pub fn ssim(a: &Path, b: &Path) -> f64 {
+    ssim_field(a, b, "All:")
+}
+
+fn ssim_field(a: &Path, b: &Path, field: &str) -> f64 {
     let out = Command::new(&tools().ffmpeg)
         .args(["-hide_banner", "-nostdin", "-i", a.to_str().unwrap(), "-i", b.to_str().unwrap(), "-lavfi", "[0:v]settb=1/1000,setpts=N[a];[1:v]settb=1/1000,setpts=N[b];[a][b]ssim", "-f", "null", "-"])
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    let all = err.rsplit("All:").next().unwrap_or("0");
+    let all = err.rsplit(field).next().unwrap_or("0");
     all.split_whitespace().next().unwrap_or("0").parse().unwrap_or(0.0)
 }
 

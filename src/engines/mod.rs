@@ -7,6 +7,8 @@
 
 pub mod audio;
 pub mod ffprobe;
+pub mod image;
+pub mod imgpdf;
 pub mod video;
 
 use crate::formats::{Fidelity, StepKind, Target};
@@ -14,6 +16,9 @@ use crate::tools::Tools;
 use crate::ConvertError;
 use std::path::Path;
 use std::time::Duration;
+
+/// Note for a lossless output made from a lossy-compressed source.
+pub const LOSSY_SOURCE_NOTE: &str = "source is lossy; output can't exceed its quality";
 
 pub struct StepCtx<'a> {
     pub job_id: &'a str,
@@ -77,6 +82,8 @@ pub fn run_step(kind: &StepKind, ctx: &mut StepCtx) -> Result<Fidelity, ConvertE
             let p = ffprobe::probe(ctx.tools, ctx.job_id, ctx.input)?;
             video::extract_audio(ctx, &p)
         }
+        StepKind::Image => image::convert(ctx),
+        StepKind::ImagePdf => image::to_pdf(ctx),
         _ => Err(ctx.unsupported()),
     }
 }

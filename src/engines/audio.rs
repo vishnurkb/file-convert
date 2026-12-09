@@ -7,7 +7,7 @@ use crate::formats::Fidelity;
 use crate::{proc, ConvertError};
 use std::ffi::OsString;
 
-pub const LOSSY_NOTE: &str = "source is lossy; output can't exceed its quality";
+pub const LOSSY_NOTE: &str = super::LOSSY_SOURCE_NOTE;
 
 const LOSSY_CODECS: &[&str] = &["mp3", "mp2", "aac", "vorbis", "opus", "wmav1", "wmav2", "wmapro", "ac3", "eac3", "dts", "amr_nb", "amr_wb"];
 
