@@ -10,6 +10,13 @@ use std::sync::{Mutex, OnceLock};
 
 thread_local! {
     static BREADCRUMB: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Engine crash report written on this thread, for the router's history record.
+    static LAST_REPORT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// Take (and clear) the last engine crash report written on this thread.
+pub fn take_last_report() -> Option<PathBuf> {
+    LAST_REPORT.with(|r| r.borrow_mut().take())
 }
 /// Last breadcrumb from any thread, for the native-exception filter.
 static LAST_BREADCRUMB: Mutex<Option<String>> = Mutex::new(None);
@@ -140,6 +147,7 @@ pub fn engine_crash_report(job_id: &str, tool: &str, args: &[OsString], code: u3
         cmd.join(" ")
     );
     let _ = std::fs::write(&path, body);
+    LAST_REPORT.with(|r| *r.borrow_mut() = Some(path.clone()));
     event(
         Level::Error,
         "crash",

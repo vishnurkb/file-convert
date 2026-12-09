@@ -119,24 +119,30 @@ pub fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{LockFileEx, UnlockFileEx, LOCKFILE_EXCLUSIVE_LOCK};
-    use windows::Win32::System::IO::OVERLAPPED;
-
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     // read access is required by LockFileEx; append keeps writes at end-of-file
     let mut f = std::fs::OpenOptions::new().create(true).append(true).read(true).open(path)?;
     let h = HANDLE(f.as_raw_handle());
-    let mut ov = OVERLAPPED::default();
-    unsafe { LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, None, u32::MAX, u32::MAX, &mut ov) }
+    // Lock one byte far beyond EOF: serialises writers without blocking readers.
+    let mut ov = lock_ov();
+    unsafe { LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, None, 1, 0, &mut ov) }
         .map_err(|e| std::io::Error::other(e.to_string()))?;
     let mut buf = String::with_capacity(line.len() + 1);
     buf.push_str(line);
     buf.push('\n');
     let res = f.write_all(buf.as_bytes());
-    let mut ov = OVERLAPPED::default();
-    let _ = unsafe { UnlockFileEx(h, None, u32::MAX, u32::MAX, &mut ov) };
+    let mut ov = lock_ov();
+    let _ = unsafe { UnlockFileEx(h, None, 1, 0, &mut ov) };
     res
+}
+
+fn lock_ov() -> windows::Win32::System::IO::OVERLAPPED {
+    let mut ov = windows::Win32::System::IO::OVERLAPPED::default();
+    ov.Anonymous.Anonymous.Offset = 0xFFFF_FFFE;
+    ov.Anonymous.Anonymous.OffsetHigh = 0x7FFF_FFFF;
+    ov
 }
 
 /// Delete day logs older than 30 days and all but the newest 50 crash reports

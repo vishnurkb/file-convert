@@ -4,6 +4,7 @@
 pub mod formats;
 pub mod logging;
 pub mod output;
+pub mod proc;
 pub mod tools;
 
 pub use output::ConvertError;

@@ -32,6 +32,12 @@ pub enum Cmd {
     /// Test helper: write N log events (concurrency test).
     #[command(name = "__log-spam", hide = true)]
     LogSpam { n: u32 },
+    /// Test helper: print received arguments as a JSON array.
+    #[command(name = "__echo-args", hide = true)]
+    EchoArgs {
+        #[arg(allow_hyphen_values = true, trailing_var_arg = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -169,6 +175,11 @@ fn main() {
         }
         Cmd::Logs => {
             let _ = std::process::Command::new("explorer.exe").arg(&ctx.home).spawn();
+            0
+        }
+        Cmd::EchoArgs { ref args } => {
+            use std::io::Write;
+            let _ = std::io::stdout().write_all(serde_json::to_string(args).unwrap_or_default().as_bytes());
             0
         }
         Cmd::LogSpam { n } => {
