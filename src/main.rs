@@ -1,5 +1,7 @@
 #![windows_subsystem = "windows"]
 
+mod formats;
+
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -68,11 +70,37 @@ pub struct HistoryArgs {
     pub json: bool,
 }
 
+/// GUI-subsystem exe: attach to the launching terminal so CLI output is visible.
+pub fn attach_console() {
+    use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+fn cmd_list() -> i32 {
+    for ext in formats::all_source_exts() {
+        for r in formats::targets_for(ext) {
+            println!("{ext:>8} -> {:<11} {}", r.target.id, r.target.label);
+        }
+    }
+    0
+}
+
 fn main() {
     let cli = Cli::parse();
-    match cli.cmd {
-        _ => std::process::exit(1),
-    }
+    let code = match cli.cmd {
+        Cmd::List => {
+            attach_console();
+            cmd_list()
+        }
+        _ => {
+            attach_console();
+            eprintln!("not implemented yet");
+            1
+        }
+    };
+    std::process::exit(code);
 }
 
 #[cfg(test)]
