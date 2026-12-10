@@ -50,7 +50,9 @@ pub fn convert(ctx: &mut StepCtx, probe: &Probe) -> Result<Fidelity, ConvertErro
     let mut args: Vec<OsString> = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-i"].iter().map(OsString::from).collect();
     args.push(ctx.input.as_os_str().to_owned());
     let mut push = |xs: &[&str]| args.extend(xs.iter().map(OsString::from));
-    push(&["-map", &format!("0:{}", a.index), "-map_metadata", "0"]);
+    // Ogg keeps Vorbis comments on the stream; other targets store tags globally.
+    let meta = if probe.format_name == "ogg" && !matches!(ctx.target.id, "ogg" | "opus") { format!("0:s:{}", a.index) } else { "0".into() };
+    push(&["-map", &format!("0:{}", a.index), "-map_metadata", &meta]);
     if copy {
         push(&["-c:a", "copy"]);
     } else {

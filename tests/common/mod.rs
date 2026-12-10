@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
+pub mod matrix;
+
 pub fn tools() -> &'static Tools {
     static T: OnceLock<Tools> = OnceLock::new();
     T.get_or_init(|| Tools::locate(&Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug")).expect("run scripts/setup_tools.ps1"))

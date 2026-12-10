@@ -102,3 +102,22 @@ fn error_kind_names() {
     );
     assert_eq!(ConvertError::PasswordProtected.kind(), "password_protected");
 }
+
+/// Raw Win32 calls stop at MAX_PATH (260) unless given a \\?\ path; std does
+/// that for us, our own MoveFileExW call must too.
+#[test]
+fn commit_in_folder_over_260_chars() {
+    let d = tempfile::tempdir().unwrap();
+    let mut dir = d.path().to_path_buf();
+    while dir.as_os_str().len() < 270 {
+        dir.push("a folder name long enough to pass MAX_PATH quickly");
+    }
+    fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("photo.png");
+    touch(&src);
+    let p = plan_output(&src, route("png", "jpg").unwrap().target).unwrap();
+    fs::write(&p.partial, b"x").unwrap();
+    let out = p.commit().unwrap();
+    assert_eq!(out, dir.join("photo.jpg"));
+    assert_eq!(fs::read(&out).unwrap(), b"x");
+}

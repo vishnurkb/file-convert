@@ -165,12 +165,31 @@ impl Drop for Pending {
     }
 }
 
+/// `p` in the `\\?\` form when it is too long for programs and Win32 calls
+/// that are not long-path aware (MAX_PATH = 260; 248 for folders). Short,
+/// relative or already-prefixed paths come back unchanged.
+pub fn extended(p: &Path) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    // wide chars throughout: Windows names may hold unpaired surrogates
+    let w: Vec<u16> = p.as_os_str().encode_wide().map(|c| if c == u16::from(b'/') { u16::from(b'\\') } else { c }).collect();
+    let starts = |pre: &str| w.starts_with(&pre.encode_utf16().collect::<Vec<u16>>());
+    if w.len() < 248 || starts(r"\\?\") || !p.is_absolute() {
+        return p.to_path_buf();
+    }
+    let out: Vec<u16> = if starts(r"\\") {
+        r"\\?\UNC\".encode_utf16().chain(w[2..].iter().copied()).collect()
+    } else {
+        r"\\?\".encode_utf16().chain(w.iter().copied()).collect()
+    };
+    PathBuf::from(std::ffi::OsString::from_wide(&out))
+}
+
 /// MoveFileExW without MOVEFILE_REPLACE_EXISTING: fails instead of overwriting.
 fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
-    let w = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    let w = |p: &Path| extended(p).as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
     let (f, t) = (w(from), w(to));
     unsafe { MoveFileExW(PCWSTR(f.as_ptr()), PCWSTR(t.as_ptr()), MOVE_FILE_FLAGS(0)) }
         .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))

@@ -39,6 +39,23 @@ fn aac_to_m4a_is_remux() {
     assert_eq!(pcm_md5(&c.output), pcm_md5(&c.input), "stream copy decodes identically");
 }
 
+/// Ogg keeps Vorbis comments on the stream, not the container: they must still
+/// reach containers that store tags globally.
+#[test]
+fn ogg_and_opus_title_survives_to_flac_and_mp3() {
+    for (src, to) in [("tone.ogg", "flac"), ("tone.opus", "mp3")] {
+        let d = tempfile::tempdir().unwrap();
+        let ext = src.rsplit('.').next().unwrap();
+        let tagged = d.path().join(format!("t.{ext}"));
+        ffmpeg(&["-i", fixture(src).to_str().unwrap(), "-c", "copy", "-metadata", "title=FC Title", tagged.to_str().unwrap()]);
+        let mut c = Ctx::new(tagged, target(ext, to));
+        run_step(&StepKind::Audio, &mut c.step()).unwrap();
+        let j = probe_json(&c.output);
+        let t = &j["format"]["tags"];
+        assert_eq!(t["TITLE"].as_str().or(t["title"].as_str()), Some("FC Title"), "{src} -> {to}: {j}");
+    }
+}
+
 #[test]
 fn mp3_tags_and_cover_survive_to_flac() {
     let (c, _) = convert("tagged.mp3", "flac");
