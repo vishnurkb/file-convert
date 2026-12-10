@@ -6,6 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod common;
+
 fn exe() -> Command {
     Command::new(env!("CARGO_BIN_EXE_fileconvert"))
 }
@@ -44,6 +46,7 @@ fn rec(job: &str, ok: bool) -> HistoryRecord {
 
 #[test]
 fn event_lines_are_valid_json() {
+    common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     let st = exe().args(["__log-spam", "3"]).env("FILECONVERT_HOME", home.path()).status().unwrap();
     assert!(st.success());
@@ -59,6 +62,7 @@ fn event_lines_are_valid_json() {
 
 #[test]
 fn concurrent_appends_do_not_interleave() {
+    common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     let kids: Vec<_> = (0..20)
         .map(|_| exe().args(["__log-spam", "50"]).env("FILECONVERT_HOME", home.path()).spawn().unwrap())
@@ -72,6 +76,7 @@ fn concurrent_appends_do_not_interleave() {
 
 #[test]
 fn history_query_newest_first_and_failed_filter() {
+    common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     for (j, ok) in [("a", true), ("bb", false), ("ccc", true)] {
         append_in(home.path(), &rec(j, ok)).unwrap();
@@ -86,6 +91,7 @@ fn history_query_newest_first_and_failed_filter() {
 
 #[test]
 fn history_rotates_at_10mb() {
+    common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     append_in(home.path(), &rec("old", true)).unwrap();
     let h = home.path().join("history.jsonl");
@@ -110,6 +116,7 @@ fn history_rotates_at_10mb() {
 
 #[test]
 fn panic_writes_crash_report() {
+    common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     let st = exe()
         .args(["convert", "--to", "mp4", "--direct", "--debug-panic", "x.mkv"])
@@ -130,6 +137,7 @@ fn panic_writes_crash_report() {
 
 #[test]
 fn access_violation_writes_minidump() {
+    common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     let st = exe()
         .args(["convert", "--to", "mp4", "--direct", "--debug-access-violation", "x.mkv"])
@@ -148,6 +156,7 @@ fn access_violation_writes_minidump() {
 
 #[test]
 fn retention_prunes_old_logs_and_excess_crashes() {
+    common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     let logs = home.path().join("logs");
     let crashes = home.path().join("crashes");
