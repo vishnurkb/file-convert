@@ -8,6 +8,7 @@ pub mod logging;
 pub mod notify;
 pub mod output;
 pub mod proc;
+pub mod registry;
 pub mod router;
 pub mod tools;
 

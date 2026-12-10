@@ -2,6 +2,15 @@
 
 use fileconvert::formats;
 
+/// `println!`/`eprintln!` that never panic: a GUI-subsystem exe's stdout can be
+/// a pipe its parent already closed (PowerShell does not wait for it).
+macro_rules! out {
+    ($($t:tt)*) => {{ use std::io::Write; let _ = writeln!(std::io::stdout(), $($t)*); }};
+}
+macro_rules! err {
+    ($($t:tt)*) => {{ use std::io::Write; let _ = writeln!(std::io::stderr(), $($t)*); }};
+}
+
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -90,7 +99,7 @@ pub fn attach_console() {
 fn cmd_list() -> i32 {
     for ext in formats::all_source_exts() {
         for r in formats::targets_for(ext) {
-            println!("{ext:>8} -> {:<11} {}", r.target.id, r.target.label);
+            out!("{ext:>8} -> {:<11} {}", r.target.id, r.target.label);
         }
     }
     0
@@ -100,18 +109,18 @@ fn cmd_doctor() -> i32 {
     let tools = match fileconvert::tools::Tools::from_current_exe() {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("FAIL  {e}");
+            err!("FAIL  {e}");
             return 1;
         }
     };
-    println!("tools: {}", tools.dir.display());
+    out!("tools: {}", tools.dir.display());
     let mut failed = false;
     for (name, r) in fileconvert::tools::doctor(&tools) {
         match r {
-            Ok(v) => println!("ok    {name:<11} {v}"),
+            Ok(v) => out!("ok    {name:<11} {v}"),
             Err(e) => {
                 failed = true;
-                println!("FAIL  {name:<11} {e}");
+                out!("FAIL  {name:<11} {e}");
             }
         }
     }
@@ -122,21 +131,21 @@ fn cmd_history(h: &HistoryArgs) -> i32 {
     let recs = match fileconvert::logging::history::query(h.failed, h.last) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("cannot read history: {e}");
+            err!("cannot read history: {e}");
             return 1;
         }
     };
     if recs.is_empty() {
-        println!("no conversions yet");
+        out!("no conversions yet");
     }
     for r in recs {
         if h.json {
-            println!("{}", serde_json::to_string(&r).unwrap_or_default());
+            out!("{}", serde_json::to_string(&r).unwrap_or_default());
             continue;
         }
         let status = if r.error_kind.is_some() { "FAIL" } else { "ok  " };
         let out = r.output.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| r.error.clone().unwrap_or_default());
-        println!("{}  {status}  {:<10} {:>7} ms  {} -> {out}", r.ts, r.target, r.millis, r.input.display());
+        out!("{}  {status}  {:<10} {:>7} ms  {} -> {out}", r.ts, r.target, r.millis, r.input.display());
     }
     0
 }
@@ -151,7 +160,7 @@ fn cmd_convert(a: &ConvertArgs) -> i32 {
         Ok(t) => t,
         Err(e) => {
             fileconvert::logging::event(fileconvert::logging::Level::Error, "tools_missing", serde_json::json!({ "error": e.to_string() }));
-            eprintln!("{e}");
+            err!("{e}");
             return 1;
         }
     };
@@ -178,8 +187,8 @@ fn cmd_convert(a: &ConvertArgs) -> i32 {
         let r = router::execute(job, &tools, &mut office);
         if a.console {
             match (&r.output, &r.error) {
-                (Some(o), _) => println!("ok    {} -> {}", r.input.display(), o.display()),
-                (_, Some(e)) => println!("FAIL  {}: {e}", r.input.display()),
+                (Some(o), _) => out!("ok    {} -> {}", r.input.display(), o.display()),
+                (_, Some(e)) => out!("FAIL  {}: {e}", r.input.display()),
                 _ => {}
             }
         }
@@ -191,13 +200,49 @@ fn cmd_convert(a: &ConvertArgs) -> i32 {
     }
     if let Some(path) = &a.report {
         if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&results).unwrap_or_default()) {
-            eprintln!("cannot write report {}: {e}", path.display());
+            err!("cannot write report {}: {e}", path.display());
         }
     }
     if results.iter().all(|r| r.error.is_none()) {
         0
     } else {
         2
+    }
+}
+
+/// Real install/uninstall: HKCU\Software\Classes (menu, AUMID) and
+/// HKCU\Software\FileConvert (what was installed).
+fn cmd_registry(install: bool) -> i32 {
+    use winreg::enums::HKEY_CURRENT_USER;
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let keys = hkcu.create_subkey(r"Software\Classes").and_then(|(c, _)| hkcu.create_subkey(r"Software\FileConvert").map(|(s, _)| (c, s)));
+    let (classes, state) = match keys {
+        Ok(k) => k,
+        Err(e) => {
+            err!("cannot open the registry: {e}");
+            return 1;
+        }
+    };
+    let r = if install {
+        fileconvert::registry::install(&classes, &state, &std::env::current_exe().unwrap_or_default())
+    } else {
+        fileconvert::registry::uninstall(&classes, &state).map(|_| 0)
+    };
+    // tell Explorer the associations changed so the menu updates without sign-out
+    unsafe {
+        windows::Win32::UI::Shell::SHChangeNotify(windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED, windows::Win32::UI::Shell::SHCNF_IDLIST, None, None);
+    }
+    let r = if install {
+        r.map(|n| out!("File Convert menu added for {n} file types ({}).", std::env::current_exe().unwrap_or_default().display()))
+    } else {
+        r.map(|_| out!("File Convert menu removed."))
+    };
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            err!("{e}");
+            1
+        }
     }
 }
 
@@ -243,10 +288,13 @@ fn main() {
             attach_console();
             cmd_doctor()
         }
-        _ => {
+        Cmd::Install => {
             attach_console();
-            eprintln!("not implemented yet");
-            1
+            cmd_registry(true)
+        }
+        Cmd::Uninstall => {
+            attach_console();
+            cmd_registry(false)
         }
     };
     std::process::exit(code);

@@ -176,3 +176,22 @@ fn retention_prunes_old_logs_and_excess_crashes() {
     assert_eq!(txt, 50);
     assert!(!crashes.join("crash-20261201-000000-1.dmp").exists(), "dump of a pruned report goes too");
 }
+
+#[test]
+fn closed_stdout_does_not_crash() {
+    common::home();
+    let home = tempfile::tempdir().unwrap();
+    let mut child = exe()
+        .env("FILECONVERT_HOME", home.path())
+        .arg("list")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take()); // reader goes away before anything is printed
+    drop(child.stderr.take());
+    let st = child.wait().unwrap();
+    let crashes: Vec<_> = fs::read_dir(home.path().join("crashes")).map(|d| d.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+    assert!(crashes.is_empty(), "a closed stdout produced crash reports: {crashes:?}");
+    assert_eq!(st.code(), Some(0));
+}
