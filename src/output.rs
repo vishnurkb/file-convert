@@ -91,7 +91,8 @@ fn candidate(dir: &Path, base: &str, ext: Option<&str>, n: u32) -> PathBuf {
     dir.join(name)
 }
 
-fn first_free(dir: &Path, base: &str, ext: Option<&str>) -> PathBuf {
+/// First of `base.ext`, `base (1).ext`, ... that does not exist in `dir`.
+pub fn first_free(dir: &Path, base: &str, ext: Option<&str>) -> PathBuf {
     (0..).map(|n| candidate(dir, base, ext, n)).find(|p| !p.exists()).expect("unbounded range")
 }
 

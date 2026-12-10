@@ -7,11 +7,15 @@
 
 pub mod audio;
 pub mod com;
+pub mod edge;
 pub mod excel;
 pub mod ffprobe;
 pub mod image;
 pub mod imgpdf;
+pub mod mutool;
+pub mod pandoc;
 pub mod powerpoint;
+pub mod tectonic;
 pub mod video;
 pub mod word;
 
@@ -88,6 +92,14 @@ pub fn run_step(kind: &StepKind, ctx: &mut StepCtx) -> Result<Fidelity, ConvertE
         }
         StepKind::Image => image::convert(ctx),
         StepKind::ImagePdf => image::to_pdf(ctx),
+        StepKind::Pandoc => pandoc::convert(ctx),
+        StepKind::Tectonic => tectonic::compile(ctx),
+        StepKind::EdgePdf => edge::print_pdf(ctx),
+        StepKind::MutoolText => mutool::text(ctx),
+        StepKind::MutoolPages => {
+            let fmt = if ctx.target.ext == "jpg" { "jpg" } else { "png" };
+            mutool::pages(ctx, fmt)
+        }
         _ => Err(ctx.unsupported()),
     }
 }

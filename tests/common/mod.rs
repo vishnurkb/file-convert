@@ -206,11 +206,83 @@ pub fn fixture(name: &str) -> PathBuf {
                 ),
             );
         }
+        "doc.md" => {
+            fig();
+            std::fs::write(
+                &tmp,
+                "# Markup Doc
+
+FC-MARKER-ALPHA café naïve.
+
+| Item | Qty |
+|------|-----|
+| Apples | 3 |
+| Pears | 5 |
+
+![fig](img/fig.png)
+",
+            )
+            .unwrap()
+        }
+        "doc.tex" => {
+            fig();
+            std::fs::write(
+                &tmp,
+                concat!(
+                    r"\documentclass{article}\usepackage{amsmath}\usepackage{graphicx}\begin{document}",
+                    "
+FC-MARKER-ALPHA café
+",
+                    r"\[ \int_0^1 x^2\,dx = \tfrac{1}{3} \] \includegraphics[width=3cm]{img/fig.png}\end{document}",
+                ),
+            )
+            .unwrap()
+        }
+        "page.html" => std::fs::write(
+            &tmp,
+            "<!doctype html><html><head><meta charset=\"utf-8\"><style>.box{background:#1e90ff;width:400px;height:300px}</style></head>             <body><div class=\"box\"></div><p>FC-MARKER-ALPHA café</p></body></html>",
+        )
+        .unwrap(),
+        "doc.rst" => std::fs::write(&tmp, "Rst Doc
+=======
+
+FC-MARKER-ALPHA café.
+
+* one
+* two
+").unwrap(),
+        "book.epub" => {
+            let st = Command::new(&tools().pandoc).args([&dep("doc.md"), "-o", t, "--resource-path", fixtures_dir().to_str().unwrap()]).status().unwrap();
+            assert!(st.success(), "pandoc epub fixture");
+        }
         "notes.txt" => std::fs::write(&tmp, "Notes FC-MARKER-ALPHA café\r\nsecond line\r\n").unwrap(),
         other => panic!("no recipe for fixture {other} (.{ext})"),
     }
     std::fs::rename(&tmp, &path).unwrap();
     path
+}
+
+/// fixtures/img/fig.png, the relative image doc.md and doc.tex include.
+fn fig() {
+    let d = fixtures_dir().join("img");
+    std::fs::create_dir_all(&d).unwrap();
+    if !d.join("fig.png").exists() {
+        std::fs::copy(fixtures_dir().join("plasma.png"), d.join("fig.png")).unwrap();
+    }
+}
+
+/// Events of `kind` logged so far in this test binary's home.
+pub fn events(kind: &str) -> Vec<serde_json::Value> {
+    let mut v = Vec::new();
+    for e in std::fs::read_dir(home().join("logs")).unwrap() {
+        for l in std::fs::read_to_string(e.unwrap().path()).unwrap().lines() {
+            let j: serde_json::Value = serde_json::from_str(l).unwrap();
+            if j["kind"] == kind {
+                v.push(j);
+            }
+        }
+    }
+    v
 }
 
 fn deps(name: &str) -> &'static [&'static str] {
@@ -221,6 +293,8 @@ fn deps(name: &str) -> &'static [&'static str] {
         "rotated.mp4" => &["base.mp4"],
         "report.docx" | "deck.pptx" => &["plasma.png"],
         "book.xls" | "book.xlsm" | "book.ods" => &["book.xlsx"],
+        "doc.md" | "doc.tex" => &["plasma.png"],
+        "book.epub" => &["doc.md"],
         "deck.ppt" | "deck.pptm" | "deck.odp" => &["deck.pptx"],
         "report.doc" | "report.docm" | "report.dotx" | "report.rtf" | "report.odt" | "locked.docx" | "sample.pdf" => &["report.docx"],
         "photo.jpg" | "plain.jpg" | "cmyk.jpg" | "photo.heic" | "photo.avif" | "lossless.webp" | "icon.ico" | "scan.bmp" | "résumé [1].png" => &["plasma.png"],
