@@ -162,14 +162,20 @@ fn html_to_pdf_keeps_css_colour() {
 fn edge_uses_temp_profile() {
     let mut c = Ctx::new(fixture("page.html"), target("html", "pdf"));
     edge::print_pdf(&mut c.step()).unwrap();
-    let spawns: Vec<_> = events("tool_spawn").into_iter().filter(|e| e["tool"] == "edge").collect();
-    assert!(!spawns.is_empty());
+    // only this test's Edge: others may still be running in parallel tests
+    let mine = format!("--print-to-pdf={}", c.output.display());
+    let spawns: Vec<_> = events("tool_spawn")
+        .into_iter()
+        .filter(|e| e["tool"] == "edge" && e["args"].as_array().unwrap().iter().any(|a| a.as_str() == Some(mine.as_str())))
+        .collect();
+    assert_eq!(spawns.len(), 1);
     for s in spawns {
         let args: Vec<String> = s["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
         let dir = args.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).expect("explicit profile dir");
         let dir = Path::new(dir.trim_matches('"'));
         assert!(dir.starts_with(std::env::temp_dir()), "{dir:?} is a temp profile");
-        assert!(!dir.exists(), "temp profile removed afterwards");
+        let left: Vec<String> = if dir.exists() { walk(dir).iter().map(|p| p.display().to_string()).collect() } else { vec![] };
+        assert!(!dir.exists(), "temp profile removed afterwards; still there: {left:?}");
     }
 }
 
