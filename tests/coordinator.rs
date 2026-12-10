@@ -112,7 +112,13 @@ fn runner_exits_after_idle() {
     let t0 = Instant::now();
     let mut c = vec![spawn(home.path(), "flac", &[p.clone()])];
     wait_all(&mut c, Duration::from_secs(30));
-    assert!(t0.elapsed() < Duration::from_secs(4), "runner lingered: {:?}", t0.elapsed());
+    assert!(t0.elapsed() < Duration::from_secs(15), "runner took {:?}", t0.elapsed());
     assert!(p.with_extension("flac").is_file());
-    assert_eq!(lines(home.path(), "runner_stop").len(), 1);
+    let stop = lines(home.path(), "runner_stop");
+    assert_eq!(stop.len(), 1);
+    // idle wait (2 s) is what keeps the runner alive after the last job, not more
+    let ts = |e: &serde_json::Value| chrono::DateTime::parse_from_rfc3339(e["ts"].as_str().unwrap()).unwrap();
+    let done = lines(home.path(), "job_done");
+    let gap = ts(&stop[0]) - ts(done.last().unwrap());
+    assert!(gap >= chrono::Duration::milliseconds(1900) && gap < chrono::Duration::milliseconds(3000), "runner stopped {gap:?} after the last job");
 }

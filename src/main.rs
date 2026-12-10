@@ -172,6 +172,7 @@ fn cmd_convert(a: &ConvertArgs) -> i32 {
     }
     // --direct: this process, one job after another (tests, scripting).
     let mut office = OfficePool::new();
+    let started = std::time::Instant::now();
     let mut results = Vec::new();
     for job in &jobs {
         let r = router::execute(job, &tools, &mut office);
@@ -185,6 +186,9 @@ fn cmd_convert(a: &ConvertArgs) -> i32 {
         results.push(r);
     }
     drop(office);
+    if !a.no_toast {
+        fileconvert::notify::finished(&results, started.elapsed());
+    }
     if let Some(path) = &a.report {
         if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&results).unwrap_or_default()) {
             eprintln!("cannot write report {}: {e}", path.display());

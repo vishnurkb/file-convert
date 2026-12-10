@@ -5,6 +5,7 @@ pub mod coordinator;
 pub mod engines;
 pub mod formats;
 pub mod logging;
+pub mod notify;
 pub mod output;
 pub mod proc;
 pub mod router;

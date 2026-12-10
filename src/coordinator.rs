@@ -93,7 +93,11 @@ fn run_direct(jobs: Vec<Job>, opts: &RunOpts) -> i32 {
         }
     };
     let mut office = OfficePool::new();
+    let t0 = Instant::now();
     let results: Vec<JobResult> = jobs.iter().map(|j| router::execute(j, &tools, &mut office)).collect();
+    if opts.toast {
+        crate::notify::finished(&results, t0.elapsed());
+    }
     finish(&results, opts)
 }
 
@@ -147,6 +151,8 @@ fn queue_of(job: &Job) -> &'static str {
 struct State {
     pending: HashMap<&'static str, VecDeque<Job>>,
     running: usize,
+    queued: usize,
+    current: Option<String>,
     last_activity: Instant,
     shutdown: bool,
     results: Vec<JobResult>,
@@ -163,6 +169,7 @@ impl Queues {
         logging::event(Level::Info, "job_queued", json!({ "job_id": job.job_id, "queue": q, "input": job.input }));
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.pending.entry(q).or_default().push_back(job);
+        s.queued += 1;
         s.last_activity = Instant::now();
         self.cv.notify_all();
     }
@@ -182,6 +189,7 @@ fn worker(q: &'static str, queues: Arc<Queues>, tools: Arc<Tools>) {
             loop {
                 if let Some(j) = s.pending.get_mut(q).and_then(VecDeque::pop_front) {
                     s.running += 1;
+                    s.current = j.input.file_name().map(|n| n.to_string_lossy().into_owned());
                     break Some(j);
                 }
                 if s.shutdown {
@@ -217,7 +225,7 @@ fn run_runner(mutex: HANDLE, pipe_name: &str, jobs: Vec<Job>, opts: &RunOpts) ->
         }
     };
     let queues = Arc::new(Queues {
-        state: Mutex::new(State { pending: HashMap::new(), running: 0, last_activity: Instant::now(), shutdown: false, results: Vec::new() }),
+        state: Mutex::new(State { pending: HashMap::new(), running: 0, queued: 0, current: None, last_activity: Instant::now(), shutdown: false, results: Vec::new() }),
         cv: Condvar::new(),
     });
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
@@ -238,8 +246,18 @@ fn run_runner(mutex: HANDLE, pipe_name: &str, jobs: Vec<Job>, opts: &RunOpts) ->
         std::thread::spawn(move || serve(&name, &qs, &st))
     };
     // Work until everything is done and nothing new arrived for IDLE_EXIT.
+    let batch_id = format!("batch-{}", std::process::id());
     loop {
         std::thread::sleep(Duration::from_millis(100));
+        if opts.toast {
+            let (done, total, current) = {
+                let s = queues.state.lock().unwrap_or_else(|e| e.into_inner());
+                (s.results.len(), s.queued, s.current.clone().unwrap_or_default())
+            };
+            if done < total {
+                crate::notify::progress(&batch_id, done, total, &current);
+            }
+        }
         if queues.idle_for().is_some_and(|d| d >= IDLE_EXIT) {
             break;
         }
@@ -262,6 +280,10 @@ fn run_runner(mutex: HANDLE, pipe_name: &str, jobs: Vec<Job>, opts: &RunOpts) ->
     }
     let results = std::mem::take(&mut queues.state.lock().unwrap_or_else(|e| e.into_inner()).results);
     logging::event(Level::Info, "runner_stop", json!({ "jobs": results.len(), "millis": t0.elapsed().as_millis() as u64 }));
+    if opts.toast {
+        // elapsed minus the idle wait, so the toast shows working time
+        crate::notify::finished(&results, t0.elapsed().saturating_sub(IDLE_EXIT));
+    }
     release();
     finish(&results, opts)
 }

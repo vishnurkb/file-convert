@@ -119,7 +119,7 @@ fn panic_writes_crash_report() {
     common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     let st = exe()
-        .args(["convert", "--to", "mp4", "--direct", "--debug-panic", "x.mkv"])
+        .args(["convert", "--to", "mp4", "--direct", "--no-toast", "--debug-panic", "x.mkv"])
         .env("FILECONVERT_HOME", home.path())
         .status()
         .unwrap();
@@ -140,7 +140,7 @@ fn access_violation_writes_minidump() {
     common::home(); // in-process events go to the test home, never the real one
     let home = tempfile::tempdir().unwrap();
     let st = exe()
-        .args(["convert", "--to", "mp4", "--direct", "--debug-access-violation", "x.mkv"])
+        .args(["convert", "--to", "mp4", "--direct", "--no-toast", "--debug-access-violation", "x.mkv"])
         .env("FILECONVERT_HOME", home.path())
         .status()
         .unwrap();
