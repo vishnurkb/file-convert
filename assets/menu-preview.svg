@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="470" viewBox="0 0 900 470" role="img" aria-labelledby="t d">
+  <title id="t">The File Convert right-click menu</title>
+  <desc id="d">Illustration of the Explorer classic context menu on a PNG file: Show more options, File Convert, then TIFF, BMP, WebP, AVIF, PDF, JPG, GIF and ICO, each labelled with how lossless it is.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#eef2ff"/>
+      <stop offset="1" stop-color="#fdf2f8"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#1e1b4b" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <rect width="900" height="470" rx="22" fill="url(#bg)"/>
+  <g font-family="Segoe UI, system-ui, sans-serif" font-size="15">
+    <!-- parent menu -->
+    <g filter="url(#sh)">
+      <rect x="40" y="48" width="280" height="330" rx="10" fill="#ffffff" stroke="#d7dbe7"/>
+    </g>
+    <g fill="#1f2937">
+      <text x="64" y="86">Open</text>
+      <text x="64" y="116">Edit</text>
+      <text x="64" y="146">Print</text>
+      <line x1="56" y1="162" x2="304" y2="162" stroke="#e5e7eb"/>
+      <text x="64" y="192">Open with</text>
+      <text x="64" y="222">Share</text>
+      <text x="64" y="252">Send to</text>
+      <line x1="56" y1="268" x2="304" y2="268" stroke="#e5e7eb"/>
+      <text x="64" y="342">Cut</text>
+      <text x="64" y="372" fill="#9ca3af" font-size="12"> </text>
+    </g>
+    <rect x="48" y="272" width="264" height="40" rx="6" fill="#e0e7ff"/>
+    <g>
+      <rect x="62" y="283" width="18" height="18" rx="4" fill="#6366f1"/>
+      <path d="M67 292 h8 m-3 -3 l3 3 l-3 3" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="92" y="298" fill="#312e81" font-weight="700">File Convert</text>
+      <path d="M296 286 l6 6 l-6 6" stroke="#4338ca" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- submenu -->
+    <g filter="url(#sh)">
+      <rect x="326" y="262" width="320" height="196" rx="10" fill="#ffffff" stroke="#d7dbe7"/>
+    </g>
+    <g fill="#1f2937">
+      <text x="346" y="292">TIFF <tspan fill="#059669">(lossless)</tspan></text>
+      <text x="346" y="314">BMP <tspan fill="#059669">(lossless)</tspan></text>
+      <text x="346" y="336">WebP <tspan fill="#6b7280">(lossless if source is)</tspan></text>
+      <text x="346" y="358">AVIF <tspan fill="#6b7280">(lossless if source is)</tspan></text>
+      <text x="346" y="380">PDF <tspan fill="#059669">(lossless)</tspan></text>
+      <text x="346" y="402">JPG <tspan fill="#d97706">(quality 95)</tspan></text>
+      <text x="346" y="424">GIF <tspan fill="#d97706">(256 colours)</tspan></text>
+      <text x="346" y="446">ICO <tspan fill="#6b7280">(16-256 px)</tspan></text>
+    </g>
+
+    <!-- callouts -->
+    <g>
+      <rect x="690" y="70" width="190" height="96" rx="14" fill="#ffffff" stroke="#c7d2fe"/>
+      <text x="708" y="98" font-weight="700" fill="#312e81">Every label tells you</text>
+      <text x="708" y="120" fill="#4b5563" font-size="14">what you get: lossless,</text>
+      <text x="708" y="140" fill="#4b5563" font-size="14">best-effort, or lossy</text>
+      <text x="708" y="158" fill="#4b5563" font-size="14">with its quality setting.</text>
+    </g>
+    <path d="M690 130 C 672 190, 664 300, 650 352" stroke="#818cf8" stroke-width="2" stroke-dasharray="5 5" fill="none"/>
+    <text x="40" y="440" fill="#6b7280" font-size="12">Illustration. The labels are the real ones for a .png file.</text>
+  </g>
+</svg>

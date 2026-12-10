@@ -254,9 +254,10 @@ User asked to "track every step, crash reports, and what conversions are happeni
 
 - Windows 11 Pro, Ryzen 7 7735HS, RTX 4050 Laptop (NVENC incl. AV1), Microsoft Office
   (Word/Excel/PowerPoint) installed, Edge present.
-- rustup installed but **no toolchain**, **no MSVC build tools**. Plan:
-  `rustup default stable-x86_64-pc-windows-gnu` (self-contained linker, ~300 MB) to avoid
-  a ~2 GB Visual Studio Build Tools install; fall back to MSVC if a crate needs it.
+- rustup installed but **no toolchain**, **no MSVC build tools**. Original plan was the GNU
+  toolchain to avoid a ~2 GB Visual Studio Build Tools install. **Updated 2026-12-10:** the GNU
+  toolchain failed (bundled `dlltool` lacks the assembler the `windows` crate needs); the user
+  installed Visual Studio Build Tools 2022 and `rust-toolchain.toml` pins the MSVC host.
 - Missing engines to vendor: ffmpeg (full build with NVENC, libmp3lame, libopus, libvorbis,
   libvpx), pandoc, ImageMagick (with HEIC/AVIF delegates), Tectonic, mutool. ≈ 500 MB.
 - Tectonic downloads LaTeX packages on first use per package → first .tex conversion needs
@@ -283,7 +284,7 @@ docs/           architecture.md, stack_and_tooling.md, decisions.md, manual_test
 
 1. Rust over Python (user: "your call, check Rust") — speed gain is startup only.
 2. Engines vendored in `tools/`, not PATH.
-3. GNU Rust toolchain instead of MSVC to skip a ~2 GB install.
+3. GNU Rust toolchain instead of MSVC to skip a ~2 GB install. (Reversed: MSVC, see §8.)
 4. No LibreOffice — Office covers ODT/ODS/ODP via its own import/export.
 5. HTML→PDF via Edge headless (keeps CSS) instead of pandoc.
 6. PDF→DOCX via Word's PDF Reflow (best available offline).
