@@ -81,6 +81,7 @@ pub fn install_hooks(ctx: &LogCtx) {
             std::thread::current().name().unwrap_or("unnamed"),
         );
         let _ = std::fs::write(&path, body);
+        LAST_REPORT.with(|r| *r.borrow_mut() = Some(path.clone()));
         event(Level::Error, "crash", json!({ "report": path, "what": "panic", "message": info.to_string() }));
         prev(info);
     }));

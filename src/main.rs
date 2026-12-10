@@ -142,16 +142,47 @@ fn cmd_history(h: &HistoryArgs) -> i32 {
 }
 
 fn cmd_convert(a: &ConvertArgs) -> i32 {
-    if a.debug_panic {
-        fileconvert::logging::crash::set_current_job(Some("debug"), Some("debug panic requested"));
-        panic!("debug panic requested via --debug-panic");
-    }
+    use fileconvert::router::{self, Job, OfficePool};
     if a.debug_access_violation {
         // SAFETY: deliberately faults to exercise the native crash handler.
         unsafe { std::ptr::write_volatile(std::ptr::null_mut::<u8>(), 1) };
     }
-    eprintln!("convert: not implemented yet");
-    1
+    let tools = match fileconvert::tools::Tools::from_current_exe() {
+        Ok(t) => t,
+        Err(e) => {
+            fileconvert::logging::event(fileconvert::logging::Level::Error, "tools_missing", serde_json::json!({ "error": e.to_string() }));
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    // Task 14 adds the hand-off to a running coordinator; until then every
+    // convert runs in this process.
+    let mut office = OfficePool::new();
+    let mut results = Vec::new();
+    for (i, f) in a.files.iter().enumerate() {
+        let input = std::path::absolute(f).unwrap_or_else(|_| f.clone());
+        let job = Job { job_id: fileconvert::logging::new_job_id(), input, target_id: a.to.clone(), debug_panic: a.debug_panic && i == 0 };
+        let r = router::execute(&job, &tools, &mut office);
+        if a.console {
+            match (&r.output, &r.error) {
+                (Some(o), _) => println!("ok    {} -> {}", r.input.display(), o.display()),
+                (_, Some(e)) => println!("FAIL  {}: {e}", r.input.display()),
+                _ => {}
+            }
+        }
+        results.push(r);
+    }
+    drop(office);
+    if let Some(path) = &a.report {
+        if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&results).unwrap_or_default()) {
+            eprintln!("cannot write report {}: {e}", path.display());
+        }
+    }
+    if results.iter().all(|r| r.error.is_none()) {
+        0
+    } else {
+        2
+    }
 }
 
 fn main() {

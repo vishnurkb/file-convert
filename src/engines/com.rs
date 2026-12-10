@@ -247,10 +247,15 @@ pub struct WorkDir(pub std::path::PathBuf);
 
 impl WorkDir {
     pub fn new() -> std::io::Result<WorkDir> {
+        Self::under(&std::env::temp_dir())
+    }
+
+    /// A fresh `fileconvert-<pid>-<hex>` folder inside `parent`.
+    pub fn under(parent: &std::path::Path) -> std::io::Result<WorkDir> {
         use std::hash::{BuildHasher, Hasher};
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
         h.write_u64(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0));
-        let dir = std::env::temp_dir().join(format!("fileconvert-{}-{:08x}", std::process::id(), h.finish() as u32));
+        let dir = parent.join(format!("fileconvert-{}-{:08x}", std::process::id(), h.finish() as u32));
         std::fs::create_dir_all(&dir)?;
         Ok(WorkDir(dir))
     }
