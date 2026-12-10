@@ -82,6 +82,10 @@ pub fn fixture(name: &str) -> PathBuf {
         "rotated.mp4" => ffmpeg(&["-display_rotation", "90", "-i", fixtures_dir().join("base.mp4").to_str().unwrap(), "-c", "copy", t]),
         "pcm.mov" => av(t, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le"]),
         "vp8.webm" => av(t, &["-c:v", "libvpx", "-b:v", "1M", "-c:a", "libvorbis"]),
+        // 60 s of 1080p: long enough to still be encoding while small jobs finish
+        "big.mkv" => ffmpeg(&[
+            "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=60", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", t,
+        ]),
         "multi.mkv" => {
             let d = fixtures_dir();
             let srt = d.join("tmp-sub.srt");

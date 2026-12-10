@@ -155,14 +155,26 @@ fn cmd_convert(a: &ConvertArgs) -> i32 {
             return 1;
         }
     };
-    // Task 14 adds the hand-off to a running coordinator; until then every
-    // convert runs in this process.
+    let jobs: Vec<Job> = a
+        .files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| Job {
+            job_id: fileconvert::logging::new_job_id(),
+            input: std::path::absolute(f).unwrap_or_else(|_| f.clone()),
+            target_id: a.to.clone(),
+            debug_panic: a.debug_panic && i == 0,
+        })
+        .collect();
+    if !a.direct {
+        let opts = fileconvert::coordinator::RunOpts { toast: !a.no_toast, report: a.report.clone() };
+        return fileconvert::coordinator::submit_or_run(jobs, opts);
+    }
+    // --direct: this process, one job after another (tests, scripting).
     let mut office = OfficePool::new();
     let mut results = Vec::new();
-    for (i, f) in a.files.iter().enumerate() {
-        let input = std::path::absolute(f).unwrap_or_else(|_| f.clone());
-        let job = Job { job_id: fileconvert::logging::new_job_id(), input, target_id: a.to.clone(), debug_panic: a.debug_panic && i == 0 };
-        let r = router::execute(&job, &tools, &mut office);
+    for job in &jobs {
+        let r = router::execute(job, &tools, &mut office);
         if a.console {
             match (&r.output, &r.error) {
                 (Some(o), _) => println!("ok    {} -> {}", r.input.display(), o.display()),
